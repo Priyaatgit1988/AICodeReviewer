@@ -1,0 +1,63 @@
+name: AI Code Reviewer
+
+# Reviews every Pull Request with the Principal QA Architect persona defined
+# in Skill-file.md and posts the findings as a single sticky PR comment.
+#
+# Uses GitHub Models — no external provider or API key needed. The built-in
+# GITHUB_TOKEN authenticates the model call (requires `models: read` below).
+# Optional repository variables (Settings -> Secrets and variables -> Actions -> Variables):
+#   MODEL   model to use, defaults to openai/gpt-4o (e.g. openai/gpt-4o-mini)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '**/*.spec.ts'
+      - '**/*.test.ts'
+      - '**/*.spec.js'
+      - '**/*.test.js'
+      - '**/*Page.ts'
+      - '**/*.page.ts'
+      - '**/pages/**'
+      - '**/page-objects/**'
+      - '**/fixtures/**'
+      - '**/tests/**'
+      - 'playwright.config.*'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull request number to review'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  models: read
+
+concurrency:
+  group: ai-code-review-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review PR
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history so the base...head diff can be computed
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run AI code review
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          MODEL: ${{ vars.MODEL }}
+        run: node .github/scripts/ai-code-review.mjs
